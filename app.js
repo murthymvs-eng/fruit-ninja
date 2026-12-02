@@ -10,6 +10,9 @@ const BOMB_CHANCE = 0.15;
 const COMBO_WINDOW = 900;
 const BLADE_LEN = 10;
 const BLADE_TTL = 150;
+const FRUIT_RADIUS_MIN = 44;
+const FRUIT_RADIUS_MAX = 62;
+const BOMB_RADIUS = 30;
 
 const FRUITS = [
   { name: 'apple', color: '#ff4757', highlight: '#ff8e6e', stem: '#5d4037', leaf: '#2ecc71', points: 10 },
@@ -108,7 +111,7 @@ class Fruit {
   constructor(isBomb) {
     this.isBomb = isBomb;
     this.type = isBomb ? null : pick(FRUITS);
-    this.radius = isBomb ? 20 : 26 + Math.random() * 12;
+    this.radius = isBomb ? BOMB_RADIUS : FRUIT_RADIUS_MIN + Math.random() * (FRUIT_RADIUS_MAX - FRUIT_RADIUS_MIN);
     this.x = 0; this.y = 0; this.vx = 0; this.vy = 0;
     this.rotation = Math.random() * 6.2832;
     this.spin = (Math.random() - 0.5) * 0.12;
