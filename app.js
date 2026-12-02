@@ -81,7 +81,7 @@ async function loadHandTracker() {
 /* ---------- game state ---------- */
 let state = { phase: 'idle', score: 0, best: 0, lives: LIVES, combo: 0, comboTimer: 0, demo: false, sound: true };
 let camOn = false, videoStream = null;
-let fruits = [], particles = [], blade = [];
+let fruits = [], particles = [], blade = [], slashFlashes = [];
 let lastSpawn = 0;
 let gameW = 0, gameH = 0;
 let countdown = 3, countdownTimer = 0;
@@ -210,26 +210,37 @@ class Fruit {
 
 /* ---------- particle ---------- */
 class Particle {
-  constructor(x, y, color) {
+  constructor(x, y, color, speed, angle, gravityMult = 1, heavy = false) {
     this.x = x; this.y = y;
-    const ang = Math.random() * 6.2832;
-    const sp = rand(1, 6);
-    this.vx = Math.cos(ang) * sp; this.vy = Math.sin(ang) * sp;
+    this.vx = Math.cos(angle) * speed; this.vy = Math.sin(angle) * speed;
     this.color = color; this.life = 1.0;
-    this.size = rand(2, 5);
-    this.gravity = 0.15;
+    this.size = heavy ? rand(3, 6) : rand(1.5, 4);
+    this.gravity = 0.18 * gravityMult;
+    this.heavy = heavy;
   }
   update() {
     this.x += this.vx; this.y += this.vy;
     this.vy += this.gravity;
-    this.life -= 0.025;
-    this.size *= 0.96;
+    this.life -= this.heavy ? 0.02 : 0.03;
+    this.size *= 0.95;
+    if (this.heavy) this.vx *= 0.98;
   }
   draw(ctx) {
     ctx.save();
     ctx.globalAlpha = this.life;
     ctx.fillStyle = this.color;
-    ctx.beginPath(); ctx.arc(this.x, this.y, this.size, 0, 6.2832); ctx.fill();
+    ctx.beginPath();
+    if (this.heavy) {
+      ctx.arc(this.x, this.y, this.size, 0, 6.2832);
+      ctx.fill();
+      // splat tail
+      ctx.strokeStyle = this.color;
+      ctx.lineWidth = this.size * 0.6;
+      ctx.beginPath(); ctx.moveTo(this.x, this.y); ctx.lineTo(this.x - this.vx * 0.3, this.y - this.vy * 0.3); ctx.stroke();
+    } else {
+      ctx.arc(this.x, this.y, this.size, 0, 6.2832);
+      ctx.fill();
+    }
     ctx.restore();
   }
 }
@@ -259,27 +270,74 @@ function drawBlade(ctx) {
   ctx.shadowBlur = 0;
   ctx.restore();
 }
+/* ---------- slash flash ---------- */
+function updateSlashFlashes(now) {
+  for (let i = slashFlashes.length - 1; i >= 0; i--) {
+    slashFlashes[i].life -= 0.15;
+    if (slashFlashes[i].life <= 0) slashFlashes.splice(i, 1);
+  }
+}
+function drawSlashFlashes(ctx) {
+  for (const s of slashFlashes) {
+    ctx.save();
+    ctx.globalAlpha = s.life;
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = 6 * s.life;
+    ctx.lineCap = 'round';
+    ctx.shadowColor = s.color; ctx.shadowBlur = 12 * s.life;
+    ctx.beginPath(); ctx.moveTo(s.x1, s.y1); ctx.lineTo(s.x2, s.y2); ctx.stroke();
+    ctx.restore();
+  }
+}
 
 /* ---------- game logic ---------- */
 function spawnFruit() {
   const isBomb = Math.random() < BOMB_CHANCE;
   fruits.push(new Fruit(isBomb));
 }
-function sliceFruit(fruit) {
+function sliceFruit(fruit, bladeDir) {
   if (fruit.sliced) return;
   fruit.sliced = true;
   const r = fruit.radius;
-  // split into two halves flying apart
-  fruit.halfL = { x: fruit.x - r * 0.35, y: fruit.y, vx: -3 - Math.random() * 2, vy: -2 - Math.random() * 2, rotation: -0.5, spin: -0.15, life: 1.0, side: 'L' };
-  fruit.halfR = { x: fruit.x + r * 0.35, y: fruit.y, vx: 3 + Math.random() * 2, vy: -2 - Math.random() * 2, rotation: 0.5, spin: 0.15, life: 1.0, side: 'R' };
-  // juice particles
+  const cx = fruit.x, cy = fruit.y;
+
+  // slash flash — bright line perpendicular to blade direction at cut point
+  const flashLen = r * 1.6;
+  const perpX = -bladeDir.y, perpY = bladeDir.x;
+  slashFlashes.push({
+    x1: cx - perpX * flashLen, y1: cy - perpY * flashLen,
+    x2: cx + perpX * flashLen, y2: cy + perpY * flashLen,
+    life: 1.0, color: '#fff'
+  });
+
+  // split into two halves flying apart dramatically
+  const sep = 4 + Math.random() * 3;
+  const spinL = -(0.3 + Math.random() * 0.3);
+  const spinR = (0.3 + Math.random() * 0.3);
+  fruit.halfL = { x: cx - r * 0.4, y: cy, vx: -sep - Math.random() * 2, vy: -3 - Math.random() * 2, rotation: spinL, spin: spinL, life: 1.0, side: 'L' };
+  fruit.halfR = { x: cx + r * 0.4, y: cy, vx: sep + Math.random() * 2, vy: -3 - Math.random() * 2, rotation: spinR, spin: spinR, life: 1.0, side: 'R' };
+
+  // juice splatter — burst outward from cut point
   const color = fruit.isBomb ? '#ff4757' : fruit.type.color;
-  for (let i = 0; i < (fruit.isBomb ? 6 : 14); i++) particles.push(new Particle(fruit.x, fruit.y, color));
+  const juiceCount = fruit.isBomb ? 8 : 20;
+  for (let i = 0; i < juiceCount; i++) {
+    const ang = Math.random() * 6.2832;
+    const sp = rand(2, 10);
+    particles.push(new Particle(cx, cy, color, sp, ang));
+  }
+  // gravity drops — fall downward from cut point
+  for (let i = 0; i < (fruit.isBomb ? 4 : 8); i++) {
+    const ang = Math.PI / 2 + (Math.random() - 0.5) * 1.2;
+    const sp = rand(3, 7);
+    particles.push(new Particle(cx, cy, color, sp, ang, 0.25, true));
+  }
+
   // score + combo
   if (fruit.isBomb) {
     state.combo = 0;
     updateHUD();
     sliceMsg = 'BOMB!'; sliceMsgTimer = 60;
+    bombSound();
     return;
   }
   const base = fruit.type.points;
@@ -411,6 +469,15 @@ function runGameLogic(now) {
   }
   loop.lastTime = now;
 
+  // compute blade direction from last segment
+  let bladeDir = { x: 0, y: -1 };
+  if (blade.length >= 2) {
+    const p0 = blade[blade.length - 2], p1 = blade[blade.length - 1];
+    const dx = p1.x - p0.x, dy = p1.y - p0.y;
+    const len = Math.hypot(dx, dy) || 1;
+    bladeDir = { x: dx / len, y: dy / len };
+  }
+
   if (blade.length >= 2) {
     for (let i = blade.length - 1; i >= 1; i--) {
       const p0 = blade[i - 1], p1 = blade[i];
@@ -418,11 +485,13 @@ function runGameLogic(now) {
         const fr = fruits[f];
         if (fr.sliced) continue;
         if (distToSegment(fr.x, fr.y, p0.x, p0.y, p1.x, p1.y) < fr.radius * 0.95) {
-          sliceFruit(fr); fruits.splice(f, 1); break;
+          sliceFruit(fr, bladeDir); fruits.splice(f, 1); break;
         }
       }
     }
   }
+
+  updateSlashFlashes(now);
 
   for (let f = fruits.length - 1; f >= 0; f--) {
     fruits[f].update();
@@ -434,7 +503,7 @@ function runGameLogic(now) {
   }
   if (sliceMsgTimer > 0) { sliceMsgTimer--; if (sliceMsgTimer <= 0) sliceMsg = ''; }
 
-  drawFruits(gctx); drawParticles(gctx); drawBlade(gctx); drawSliceMsg(gctx);
+  drawFruits(gctx); drawParticles(gctx); drawSlashFlashes(gctx); drawBlade(gctx); drawSliceMsg(gctx);
 }
 function loop(now) {
   // show tracker errors prominently on canvas
