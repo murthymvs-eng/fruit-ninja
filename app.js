@@ -43,6 +43,7 @@ function gameOverSound() { tone(150, 0.4, 'sawtooth', 0.15); tone(100, 0.4, 'saw
 
 /* ---------- hand tracking (MediaPipe, from RPS) ---------- */
 let handLandmarker = null, lastDet = 0;
+let trackerError = null;
 const TIPS = [4, 8, 12, 16, 20];
 const HAND_CONNECTIONS = [
   [0,1],[1,2],[2,3],[3,4], [0,5],[5,6],[6,7],[7,8], [0,9],[9,10],[10,11],[11,12],
@@ -67,8 +68,11 @@ async function loadHandTracker() {
     baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', delegate },
     runningMode: 'VIDEO', numHands: 1, minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5,
   });
-  try { handLandmarker = await vision.HandLandmarker.createFromOptions(fileset, opts('GPU')); }
-  catch (e) { handLandmarker = await vision.HandLandmarker.createFromOptions(fileset, opts('CPU')); }
+  try { handLandmarker = await vision.HandLandmarker.createFromOptions(fileset, opts('GPU')); console.log('MediaPipe GPU ready'); }
+  catch (e) {
+    try { handLandmarker = await vision.HandLandmarker.createFromOptions(fileset, opts('CPU')); console.log('MediaPipe CPU ready'); }
+    catch (e2) { trackerError = e2.message || String(e2); console.error('MediaPipe failed:', trackerError); }
+  }
 }
 
 /* ---------- game state ---------- */
@@ -396,12 +400,69 @@ function toggleSound() {
 /* ---------- main loop ---------- */
 const video = $('video'), game = $('game'), gctx = game.getContext('2d');
 let trackerStatus = 'loading'; // 'loading' | 'ready' | 'failed'
+function runGameLogic(now) {
+  if (now - lastSpawn > rand(SPAWN_MIN, SPAWN_MAX)) { spawnFruit(); lastSpawn = now; }
+  if (state.comboTimer > 0) {
+    state.comboTimer -= (now - (loop.lastTime || now));
+    if (state.comboTimer <= 0) { state.combo = 0; updateHUD(); }
+  }
+  loop.lastTime = now;
+
+  if (blade.length >= 2) {
+    for (let i = blade.length - 1; i >= 1; i--) {
+      const p0 = blade[i - 1], p1 = blade[i];
+      for (let f = fruits.length - 1; f >= 0; f--) {
+        const fr = fruits[f];
+        if (fr.sliced) continue;
+        if (distToSegment(fr.x, fr.y, p0.x, p0.y, p1.x, p1.y) < fr.radius * 0.95) {
+          sliceFruit(fr); fruits.splice(f, 1); break;
+        }
+      }
+    }
+  }
+
+  for (let f = fruits.length - 1; f >= 0; f--) {
+    fruits[f].update();
+    if (!fruits[f].sliced && fruits[f].y - fruits[f].radius > gameH + 60) { missFruit(fruits[f]); fruits.splice(f, 1); }
+  }
+  for (let p = particles.length - 1; p >= 0; p--) {
+    particles[p].update();
+    if (particles[p].life <= 0) particles.splice(p, 1);
+  }
+  if (sliceMsgTimer > 0) { sliceMsgTimer--; if (sliceMsgTimer <= 0) sliceMsg = ''; }
+
+  drawFruits(gctx); drawParticles(gctx); drawBlade(gctx); drawSliceMsg(gctx);
+}
 function loop(now) {
-  // show tracker loading status
+  // show tracker errors prominently on canvas
+  if (trackerError) {
+    gctx.save();
+    gctx.fillStyle = 'rgba(0,0,0,0.75)';
+    gctx.fillRect(0, 0, gameW, gameH);
+    gctx.fillStyle = '#fff';
+    gctx.font = 'bold 26px "Baloo 2", sans-serif';
+    gctx.textAlign = 'center';
+    gctx.fillText('Hand tracking unavailable', gameW / 2, gameH / 2 - 24);
+    gctx.font = '18px "Baloo 2", sans-serif';
+    gctx.fillStyle = '#ffd166';
+    gctx.fillText(trackerError, gameW / 2, gameH / 2 + 12);
+    gctx.fillStyle = '#2ee6a8';
+    gctx.fillText('Use mouse/touch to slice instead', gameW / 2, gameH / 2 + 44);
+    gctx.restore();
+    if (state.phase === 'playing') runGameLogic(now);
+    requestAnimationFrame(loop);
+    return;
+  }
+  // tracker still loading
   if (trackerStatus === 'loading' && handLandmarker) trackerStatus = 'ready';
   if (trackerStatus === 'loading') {
     $('chip').textContent = 'loading hand tracker…';
-  } else if (camOn && handLandmarker && video.readyState >= 2 && state.phase !== 'over') {
+    if (state.phase === 'playing') runGameLogic(now);
+    requestAnimationFrame(loop);
+    return;
+  }
+  // hand tracking active
+  if (camOn && handLandmarker && video.readyState >= 2 && state.phase !== 'over') {
     if (now - lastDet > 40) {
       lastDet = now;
       let res = null;
@@ -417,47 +478,17 @@ function loop(now) {
         $('chip').textContent = '👐 hand tracked'; $('chip').classList.add('valid');
       } else {
         $('chip').textContent = '👀 no hand'; $('chip').classList.remove('valid');
+        gctx.clearRect(0, 0, gameW, gameH);
       }
     }
+    if (state.phase === 'playing') runGameLogic(now);
   } else if (state.phase === 'playing') {
     gctx.clearRect(0, 0, gameW, gameH);
+    runGameLogic(now);
   }
 
-  if (state.phase === 'playing') {
-    if (now - lastSpawn > rand(SPAWN_MIN, SPAWN_MAX)) { spawnFruit(); lastSpawn = now; }
-    if (state.comboTimer > 0) {
-      state.comboTimer -= (now - (loop.lastTime || now));
-      if (state.comboTimer <= 0) { state.combo = 0; updateHUD(); }
-    }
-    loop.lastTime = now;
-
-    if (blade.length >= 2) {
-      for (let i = blade.length - 1; i >= 1; i--) {
-        const p0 = blade[i - 1], p1 = blade[i];
-        for (let f = fruits.length - 1; f >= 0; f--) {
-          const fr = fruits[f];
-          if (fr.sliced) continue;
-          if (distToSegment(fr.x, fr.y, p0.x, p0.y, p1.x, p1.y) < fr.radius * 0.95) {
-            sliceFruit(fr); fruits.splice(f, 1); break;
-          }
-        }
-      }
-    }
-
-    for (let f = fruits.length - 1; f >= 0; f--) {
-      fruits[f].update();
-      if (!fruits[f].sliced && fruits[f].y - fruits[f].radius > gameH + 60) { missFruit(fruits[f]); fruits.splice(f, 1); }
-    }
-    for (let p = particles.length - 1; p >= 0; p--) {
-      particles[p].update();
-      if (particles[p].life <= 0) particles.splice(p, 1);
-    }
-    if (sliceMsgTimer > 0) { sliceMsgTimer--; if (sliceMsgTimer <= 0) sliceMsg = ''; }
-
-    drawFruits(gctx); drawParticles(gctx); drawBlade(gctx); drawSliceMsg(gctx);
-  }
+  requestAnimationFrame(loop);
 }
-requestAnimationFrame(loop);
 function drawHandOverlay(ctx, pts) {
   ctx.lineWidth = 2.5;
   ctx.strokeStyle = 'rgba(46, 230, 168, 0.5)';
