@@ -322,9 +322,14 @@ function resetGame() {
 /* ---------- camera ---------- */
 async function startCamera() {
   try {
-    videoStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: 1280, height: 720 } });
+    // Safari desktop may not support facingMode: 'environment' — request any video
+    videoStream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
     video.srcObject = videoStream;
-    await new Promise((res) => { video.onloadedmetadata = res; });
+    // Wait for metadata with a fallback timeout so a hanging stream doesn't freeze the game
+    await Promise.race([
+      new Promise((res) => { video.onloadedmetadata = res; }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('video metadata timeout')), 5000))
+    ]);
     gameW = video.videoWidth || 1280;
     gameH = video.videoHeight || 720;
     game.width = gameW; game.height = gameH;
@@ -334,7 +339,8 @@ async function startCamera() {
     $('hud').classList.add('visible');
   } catch (e) {
     $('camNoteText').textContent = 'Camera access denied — enable it to play.';
-    console.error(e);
+    console.error('startCamera failed:', e);
+    throw e;
   }
 }
 function stopCamera() {
@@ -348,7 +354,18 @@ async function beginGame() {
   resetGame();
   state.phase = 'countdown';
   $('countdown').classList.add('visible');
-  await startCamera();
+  try {
+    await startCamera();
+  } catch (e) {
+    // Camera failed — still show the countdown so the user sees something, but hand tracking won't work
+    $('camNote').classList.add('off');
+    $('game-wrap').classList.add('visible');
+    $('hud').classList.add('visible');
+    alert('Camera access is required to play. Please allow camera access and try again.');
+    state.phase = 'idle';
+    $('countdown').classList.remove('visible');
+    return;
+  }
   let n = 3;
   const cdEl = $('countdown');
   const iv = setInterval(() => {
