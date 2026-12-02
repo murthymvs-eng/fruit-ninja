@@ -330,6 +330,7 @@ async function startCamera() {
       new Promise((res) => { video.onloadedmetadata = res; }),
       new Promise((_, rej) => setTimeout(() => rej(new Error('video metadata timeout')), 5000))
     ]);
+    try { video.play(); } catch (e) { console.warn('video.play() blocked:', e); }
     gameW = video.videoWidth || 1280;
     gameH = video.videoHeight || 720;
     game.width = gameW; game.height = gameH;
@@ -394,8 +395,13 @@ function toggleSound() {
 
 /* ---------- main loop ---------- */
 const video = $('video'), game = $('game'), gctx = game.getContext('2d');
+let trackerStatus = 'loading'; // 'loading' | 'ready' | 'failed'
 function loop(now) {
-  if (camOn && handLandmarker && video.readyState >= 2 && state.phase !== 'over') {
+  // show tracker loading status
+  if (trackerStatus === 'loading' && handLandmarker) trackerStatus = 'ready';
+  if (trackerStatus === 'loading') {
+    $('chip').textContent = 'loading hand tracker…';
+  } else if (camOn && handLandmarker && video.readyState >= 2 && state.phase !== 'over') {
     if (now - lastDet > 40) {
       lastDet = now;
       let res = null;
