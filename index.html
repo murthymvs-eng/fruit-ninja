@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="color-scheme" content="dark" />
+<title>Fruit Ninja · Webcam Edition 🍍</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<canvas id="fx"></canvas>
+<header class="title-wrap">
+  <h1 class="title" aria-label="Fruit Ninja"><span>F</span><span>R</span><span>U</span><span>I</span><span>T</span><span class="gap">&nbsp;</span><span>N</span><span>I</span><span>N</span><span>J</span><span>A</span></h1>
+  <p class="subtitle">Slice fruit with your <b>real hand</b> — the webcam is your blade 👋</p>
+</header>
+<div id="game-wrap">
+  <video id="video" autoplay playsinline muted></video>
+  <canvas id="game"></canvas>
+  <div id="camNote" class="cam-note"><span id="camNoteText">Press <b>Start Game</b> to enable your camera</span></div>
+  <div id="chip" class="chip">👀 no hand</div>
+</div>
+<div id="hud" class="hud">
+  <div class="hud-pill" id="pillScore">Score <span id="score">0</span></div>
+  <div class="hud-pill" id="pillLives">Lives <span id="lives">❤️❤️❤️</span></div>
+  <div class="hud-pill" id="pillCombo">Combo <span id="combo">x1</span></div>
+  <div class="hud-pill" id="pillBest">Best <span id="highscore">0</span></div>
+</div>
+<div id="countdown" class="countdown">3</div>
+<div id="sliceText" class="slice-text"></div>
+<div class="controls">
+  <button id="startBtn" class="btn primary">▶ Start Game</button>
+  <button id="demoBtn" class="btn ghost">🎮 Demo Mode</button>
+  <button id="soundBtn" class="btn ghost">🔊 Sound</button>
+</div>
+<div id="gameOver" class="modal hidden">
+  <div class="modal-card">
+    <h2 class="modal-title">Game Over 💣</h2>
+    <p class="modal-score">Final Score: <span id="finalScore">0</span></p>
+    <p class="modal-best">Best: <span id="finalBest">0</span></p>
+    <button id="restartBtn" class="btn primary">Play Again</button>
+  </div>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
