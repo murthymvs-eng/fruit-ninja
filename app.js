@@ -450,8 +450,8 @@ function loop(now) {
 
     drawFruits(gctx); drawParticles(gctx); drawBlade(gctx); drawSliceMsg(gctx);
   }
-
-  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
 function drawHandOverlay(ctx, pts) {
   ctx.lineWidth = 2.5;
   ctx.strokeStyle = 'rgba(46, 230, 168, 0.5)';
@@ -488,6 +488,18 @@ $('demoBtn').addEventListener('click', toggleDemo);
 $('soundBtn').addEventListener('click', toggleSound);
 $('restartBtn').addEventListener('click', () => { $('gameOver').classList.add('hidden'); startGame(); });
 
+/* ---------- mouse/touch fallback blade (works without camera) ---------- */
+function trackPointer(e) {
+  if (state.phase !== 'playing') return;
+  const rect = gameWrap.getBoundingClientRect();
+  const x = (e.touches ? e.touches[0].clientX : e.clientX) - rect.left;
+  const y = (e.touches ? e.touches[0].clientY : e.clientY) - rect.top;
+  addBladePoint(x, y);
+  $('chip').textContent = '🖱️ pointer'; $('chip').classList.add('valid');
+}
+addEventListener('mousemove', trackPointer);
+addEventListener('touchmove', (e) => { e.preventDefault(); trackPointer(e); }, { passive: false });
+
 addEventListener('keydown', (e) => {
   if (e.key === '1') { state.demo = true; $('demoBtn').classList.add('active'); }
   else if (e.key === '2') { state.demo = false; $('demoBtn').classList.remove('active'); }
@@ -500,4 +512,3 @@ requestAnimationFrame(loop);
 
 /* test hooks */
 window.__fn = { state, sliceFruit, spawnFruit, addBladePoint, getBlade: () => blade };
-}
